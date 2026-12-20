@@ -1,0 +1,14 @@
+[workspace]
+members=["crates/sfu-core","crates/meet-server"]
+resolver="2"
+# Squeeze profile for 4-8GB / 4-8 vCPU self-hosting: fat LTO +
+# single codegen unit + strip = smallest/fastest binary (slower
+# build, ~minutes; run.sh builds once). panic=abort drops unwind
+# tables; handlers are written to recover from lock poisoning
+# instead of relying on unwinding.
+[profile.release]
+opt-level=3
+lto="fat"
+codegen-units=1
+panic="abort"
+strip=true

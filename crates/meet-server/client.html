@@ -1,0 +1,259 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meet</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f8f9fa;color:#202124}
+button{cursor:pointer;border:0;border-radius:24px;padding:10px 18px;font-size:15px}
+.primary{background:#1a73e8;color:#fff}.ghost{background:#e8f0fe;color:#1a73e8}
+input{padding:12px 14px;border:1px solid #dadce0;border-radius:8px;font-size:16px}
+.hidden{display:none!important}
+#home{max-width:960px;margin:8vh auto;padding:24px;display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+#home h1{font-size:44px;font-weight:400;line-height:1.2}#home p{color:#5f6368;font-size:18px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:18px 0}
+#lobby{max-width:900px;margin:5vh auto;padding:24px;display:grid;grid-template-columns:1.4fr 1fr;gap:32px}
+#preview{width:100%;aspect-ratio:16/9;background:#202124;border-radius:12px;object-fit:cover;transform:scaleX(-1)}
+.toggle{width:52px;height:52px;border-radius:50%;background:#3c4043;color:#fff;font-size:20px;padding:0}
+.toggle.off{background:#d93025}
+#call{height:100vh;display:flex;flex-direction:column;background:#202124;color:#fff}
+#topbar{display:flex;justify-content:space-between;padding:10px 16px;align-items:center}
+#grid{flex:1;display:grid;gap:10px;padding:10px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-content:center;overflow:auto}
+.tile{position:relative;background:#3c4043;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
+.tile video{width:100%;height:100%;object-fit:cover}
+.tile .label{position:absolute;left:10px;bottom:10px;background:rgba(0,0,0,.55);padding:3px 10px;border-radius:12px;font-size:13px}
+.tile.speaking{outline:3px solid #8ab4f8}
+#bottombar{display:flex;justify-content:center;gap:12px;padding:14px}
+.ctl{width:54px;height:54px;border-radius:50%;background:#3c4043;color:#fff;font-size:20px;padding:0}
+.ctl.off{background:#d93025}.ctl.leave{background:#d93025;width:72px;border-radius:28px}
+#side{position:fixed;right:0;top:0;height:100%;width:320px;background:#fff;color:#202124;padding:16px;box-shadow:-2px 0 12px rgba(0,0,0,.2);display:flex;flex-direction:column}
+#chatlog{flex:1;overflow:auto}#chatlog div{margin:8px 0}
+#knock{position:fixed;left:20px;bottom:90px;background:#fff;color:#202124;border-radius:12px;padding:16px;box-shadow:0 4px 24px rgba(0,0,0,.3);z-index:9}
+#stats{font:12px monospace;color:#bdc1c6;padding:0 16px 6px;white-space:pre-wrap}
+@media(max-width:760px){#home,#lobby{grid-template-columns:1fr}#home h1{font-size:32px}}
+</style></head><body>
+
+<section id="home">
+ <div><h1>Video calls, light and fast.</h1>
+ <p>Separate audio, video and screen channels. Audio keeps going even when video can't.</p>
+ <div class="row"><button class="primary" id="newBtn">＋ New meeting</button></div>
+ <div class="row"><input id="codeIn" placeholder="Enter a code or link" size="28">
+ <button class="ghost" id="joinBtn">Join</button></div>
+ <p id="homeMsg"></p></div>
+ <div style="font-size:120px;text-align:center">🎥</div>
+</section>
+
+<section id="lobby" class="hidden">
+ <div><video id="preview" autoplay muted playsinline></video>
+ <div class="row" style="justify-content:center">
+  <button class="toggle" id="micT" title="Mic">🎤</button>
+  <button class="toggle" id="camT" title="Camera">🎥</button></div></div>
+ <div><h2 id="lobbyTitle">Ready to join?</h2>
+ <div class="row"><input id="nameIn" placeholder="Your name" size="24"></div>
+ <p id="lobbyMsg" style="color:#5f6368"></p>
+ <button class="primary" id="askBtn">Ask to join</button>
+ <div class="row"><span id="roomCodeLbl"></span>
+ <button class="ghost" id="copyBtn">Copy link</button></div></div>
+</section>
+
+<section id="call" class="hidden">
+ <div id="topbar"><span id="callCode"></span>
+  <span><button class="ghost" id="copyBtn2">Copy link</button>
+  <label style="margin-left:12px"><input type="checkbox" id="weakT"> Weak network</label></span></div>
+ <div id="grid"></div><div id="stats"></div>
+ <div id="bottombar">
+  <button class="ctl" id="micBtn" title="Mic">🎤</button>
+  <button class="ctl" id="camBtn" title="Camera">🎥</button>
+  <button class="ctl" id="screenBtn" title="Share screen">🖥</button>
+  <button class="ctl" id="chatBtn" title="Chat">💬</button>
+  <button class="ctl" id="peopleBtn" title="People">👥</button>
+  <button class="ctl leave" id="leaveBtn" title="Leave">📞</button>
+ </div>
+</section>
+
+<div id="knock" class="hidden"><p id="knockText"></p>
+ <button class="primary" id="acceptBtn">Accept</button>
+ <button class="ghost" id="rejectBtn">Reject</button></div>
+
+<aside id="side" class="hidden">
+ <div class="row" style="justify-content:space-between"><b id="sideTitle">Chat</b>
+ <button class="ghost" id="sideClose">✕</button></div>
+ <div id="people" class="hidden"></div>
+ <div id="chatlog"></div>
+ <div class="row"><input id="chatIn" placeholder="Send a message" style="flex:1">
+ <button class="primary" id="chatSend">Send</button></div>
+</aside>
+
+<script>
+const $=id=>document.getElementById(id);
+let room='',hostToken=localStorage.hostToken||'',joinToken='',isHost=false;
+let localStream,screenStream,pc,dc,ws,myId=null,muted=false,camOff=false;
+let videoSender=null,pendingKnock=null,participants=[];
+const pathCode=location.pathname.match(/\/room\/([a-z-]+)/)?.[1];
+if(pathCode){room=pathCode;showLobby();}
+function show(id){for(const s of['home','lobby','call'])$(s).classList.toggle('hidden',s!==id);}
+$('newBtn').onclick=async()=>{
+ const r=await fetch('/rooms',{method:'POST'});const j=await r.json();
+ room=j.code;hostToken=j.host_token;localStorage.hostToken=hostToken;isHost=true;
+ history.replaceState(null,'','/room/'+room);showLobby();};
+$('joinBtn').onclick=()=>{
+ let v=$('codeIn').value.trim();const m=v.match(/([a-z]{3}-[a-z]{4}-[a-z]{3})/);
+ if(!m){$('homeMsg').textContent='Enter a valid code like abc-defg-hij';return;}
+ room=m[1];isHost=false;history.replaceState(null,'','/room/'+room);showLobby();};
+async function showLobby(){
+ show('lobby');$('roomCodeLbl').textContent=room;
+ $('askBtn').textContent=isHost?'Join now':'Ask to join';
+ // ideal constraints + simpler fallbacks; never hard-fail the join
+ const tries=[{audio:{echoCancellation:true,noiseSuppression:true},
+   video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}}},
+  {audio:true,video:true},{audio:true},{video:true}];
+ let lastErr=null;
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){
+   localStream=new MediaStream();
+   $('lobbyMsg').textContent='Camera/mic needs HTTPS (or localhost) — open the https tunnel link. You can still join without camera/mic.';
+ }else{
+   for(const c of tries){try{localStream=await navigator.mediaDevices.getUserMedia(c);lastErr=null;break;}
+     catch(e){lastErr=e;if(e.name==='NotAllowedError')break;}}
+   if(lastErr){localStream=new MediaStream();
+     $('lobbyMsg').textContent='Camera/mic unavailable ('+lastErr.name+'). Allow permission in site settings and reload, or join without camera/mic.';}
+ }
+ $('preview').srcObject=localStream;
+}
+$('micT').onclick=()=>{muted=!muted;localStream?.getAudioTracks().forEach(t=>t.enabled=!muted);
+ $('micT').classList.toggle('off',muted);};
+$('camT').onclick=()=>{camOff=!camOff;localStream?.getVideoTracks().forEach(t=>t.enabled=!camOff);
+ $('camT').classList.toggle('off',camOff);};
+const copyLink=()=>navigator.clipboard?.writeText(location.origin+'/room/'+room);
+$('copyBtn').onclick=copyLink;$('copyBtn2').onclick=copyLink;
+
+$('askBtn').onclick=()=>{
+ const name=$('nameIn').value.trim()||'Guest';
+ $('lobbyMsg').textContent=isHost?'Joining…':'Asking to join… waiting for host';
+ ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/signal');
+ ws.onopen=()=>ws.send(JSON.stringify({type:'hello',room,name,
+   role:isHost?'host':'guest',token:hostToken}));
+ ws.onmessage=async e=>{const m=JSON.parse(e.data);
+  if(m.type==='accepted'){joinToken=m.join_token;startCall(name);}
+  else if(m.type==='rejected'){$('lobbyMsg').textContent='The host rejected your request.';}
+  else if(m.type==='waiting_host'){$('lobbyMsg').textContent='Waiting for the host to start…';}
+  else if(m.type==='error'||m.type==='room_closed'){$('lobbyMsg').textContent=m.message||'This room does not exist.';}
+  else if(m.type==='knock'||m.type==='knock_batch'){
+    knockQueue.push(...(m.type==='knock'?[m]:m.guests));showKnock();}
+  else if(m.type==='chat'){addChat(m.name,m.text);}
+  else if(m.type==='chat_batch'){for(const c of m.messages)addChat(c.name,c.text);}
+  else if(m.type==='recording'){$('lobbyMsg').textContent=m.on?'🔴 Host is recording':'Recording stopped';}
+  else if(m.type==='presence'){participants=m.participants;renderPeople();}
+ };
+};
+let knockQueue=[];
+function showKnock(){pendingKnock=knockQueue[0];
+ if(!pendingKnock){$('knock').classList.add('hidden');return;}
+ $('knockText').textContent=pendingKnock.name+' wants to join'+
+  (knockQueue.length>1?' ('+knockQueue.length+' waiting)':'');
+ $('knock').classList.remove('hidden');}
+$('acceptBtn').onclick=()=>{ws.send(JSON.stringify({type:'decide',guest_id:pendingKnock.guest_id,accept:true}));
+ knockQueue.shift();showKnock();};
+$('rejectBtn').onclick=()=>{ws.send(JSON.stringify({type:'decide',guest_id:pendingKnock.guest_id,accept:false}));
+ knockQueue.shift();showKnock();};
+
+async function startCall(name){
+ show('call');$('callCode').textContent=room;
+ let iceServers=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}];
+ try{const c=await(await fetch('/config')).json();if(c.iceServers?.length)iceServers=c.iceServers;}catch(_){}
+ pc=new RTCPeerConnection({iceServers});
+ pc.oniceconnectionstatechange=()=>{if(pc.iceConnectionState==='failed')
+   $('stats').textContent='ICE failed: media UDP unreachable (hotspot/strict NAT) — configure TURN/coturn, see README.';};
+ dc=pc.createDataChannel('control');
+ let answerCb=null;
+ dc.onmessage=e=>{const m=JSON.parse(e.data);
+   if(m.type==='offer')handleServerOffer(m);
+   else if(m.type==='answer'&&answerCb){answerCb(m);answerCb=null;}
+   else if(m.type==='dynacast')applyDynacast(m);
+   else if(m.type==='active_speaker')highlightSpeaker(m.id);};
+ const audio=localStream.getAudioTracks()[0],video=localStream.getVideoTracks()[0];
+ if(audio)pc.addTransceiver(audio,{direction:'sendonly',streams:[new MediaStream([audio])]});
+ if(video){const tr=pc.addTransceiver(video,{direction:'sendonly',streams:[new MediaStream([video])],
+   sendEncodings:[ // simulcast low -> high, separate video channel
+     {rid:'l',scaleResolutionDownBy:4,maxBitrate:150000},
+     {rid:'m',scaleResolutionDownBy:2,maxBitrate:500000},
+     {rid:'h',maxBitrate:1500000}]});
+   videoSender=tr.sender;}
+ addTile('me',localStream,name+' (You)',true);
+ pc.ontrack=e=>{
+   const sid=e.streams[0]?.id||''; // p{id}-{audio|video|screen}
+   const kind=sid.split('-').pop()||e.track.kind;
+   if(e.track.kind==='audio'){const a=new Audio();a.srcObject=new MediaStream([e.track]);a.autoplay=true;return;}
+   const key=sid||e.track.id;
+   let tile=document.querySelector(`[data-key="${key}"]`);
+   if(!tile)tile=addTile(key,new MediaStream([e.track]),kind==='screen'?'Screen':'Participant',false);
+   else tile.querySelector('video').srcObject=new MediaStream([e.track]);
+   e.track.onmute=()=>tile.classList.add('hidden');
+   e.track.onunmute=()=>tile.classList.remove('hidden');
+ };
+ const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+ // Opus in-band FEC + DTX (silence suppression), audio protected
+ offer.sdp=offer.sdp.replace(/a=fmtp:111 /,'a=fmtp:111 useinbandfec=1;usedtx=1;');
+ const r=await fetch('/join',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({room,name,join_token:joinToken,offer})});
+ if(!r.ok){alert('Join failed: '+r.status);return;}
+ const j=await r.json();myId=j.participant_id;
+ await pc.setRemoteDescription(j.answer);
+ setInterval(showStats,2000);
+ async function handleServerOffer(m){
+   await pc.setRemoteDescription(m);
+   const ans=await pc.createAnswer();await pc.setLocalDescription(ans);
+   dc.send(JSON.stringify(ans));}
+ window._negotiate=async()=>{ // client-initiated (screen share)
+   const o=await pc.createOffer();await pc.setLocalDescription(o);
+   const ans=await new Promise(rs=>{answerCb=rs;dc.send(JSON.stringify(o));});
+   await pc.setRemoteDescription(ans);};
+}
+function addTile(key,stream,label,mirror){
+ const d=document.createElement('div');d.className='tile';d.dataset.key=key;
+ d.innerHTML=`<video autoplay playsinline ${mirror?'muted style="transform:scaleX(-1)"':''}></video>
+   <span class="label">${label}</span>`;
+ d.querySelector('video').srcObject=stream;$('grid').appendChild(d);return d;}
+function highlightSpeaker(id){
+ document.querySelectorAll('.tile').forEach(t=>
+  t.classList.toggle('speaking',t.dataset.key.startsWith('p'+id+'-')));}
+async function applyDynacast(m){ // pause layers nobody watches
+ if(!videoSender)return;const p=videoSender.getParameters();
+ p.encodings.forEach(e=>e.active=m.active.includes(e.rid));
+ try{await videoSender.setParameters(p);}catch(_){}}
+function sendState(){const s={type:'state',muted,camera_off:camOff,screen:!!screenStream};
+ ws?.send(JSON.stringify(s));dc?.readyState==='open'&&dc.send(JSON.stringify(s));}
+$('micBtn').onclick=()=>{muted=!muted;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);
+ $('micBtn').classList.toggle('off',muted);sendState();};
+$('camBtn').onclick=()=>{camOff=!camOff;localStream.getVideoTracks().forEach(t=>t.enabled=!camOff);
+ $('camBtn').classList.toggle('off',camOff);sendState();};
+$('screenBtn').onclick=async()=>{
+ if(screenStream){screenStream.getTracks().forEach(t=>t.stop());screenStream=null;sendState();return;}
+ screenStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15},audio:false});
+ const track=screenStream.getVideoTracks()[0];track.contentHint='detail';
+ dc.send(JSON.stringify({type:'publish',kind:'screen'})); // separate screen channel
+ pc.addTransceiver(track,{direction:'sendonly',streams:[new MediaStream([track])],
+   sendEncodings:[{maxBitrate:1200000,maxFramerate:15}]});
+ await window._negotiate();sendState();
+ track.onended=()=>{screenStream=null;sendState();};};
+$('weakT').onchange=e=>{ // weak-network simulator: video dies, audio lives
+ const weak=e.target.checked;
+ dc?.send(JSON.stringify({type:'weak',budget_kbps:weak?90:4000}));
+ if(videoSender){const p=videoSender.getParameters();
+   p.encodings.forEach(en=>en.maxBitrate=weak?80000:(en.rid==='h'?1500000:en.rid==='m'?500000:150000));
+   videoSender.setParameters(p).catch(()=>{});}};
+$('leaveBtn').onclick=()=>{pc?.close();ws?.close();location.href='/';};
+$('chatBtn').onclick=()=>{$('side').classList.remove('hidden');$('sideTitle').textContent='Chat';
+ $('people').classList.add('hidden');$('chatlog').classList.remove('hidden');};
+$('peopleBtn').onclick=()=>{$('side').classList.remove('hidden');$('sideTitle').textContent='People';
+ $('people').classList.remove('hidden');renderPeople();};
+$('sideClose').onclick=()=>$('side').classList.add('hidden');
+function renderPeople(){$('people').innerHTML=participants.map(n=>`<div>👤 ${n}</div>`).join('');}
+function addChat(name,text){const d=document.createElement('div');
+ d.innerHTML=`<b></b> <span></span>`;d.querySelector('b').textContent=name;
+ d.querySelector('span').textContent=text;$('chatlog').appendChild(d);}
+$('chatSend').onclick=()=>{const t=$('chatIn').value.trim();if(!t)return;
+ ws.send(JSON.stringify({type:'chat',text:t}));$('chatIn').value='';};
+async function showStats(){if(!pc)return;const s=await pc.getStats();let out=[];
+ s.forEach(r=>{if(r.type==='inbound-rtp')out.push(
+  `${r.kind} in ${(r.bytesReceived/1024).toFixed(0)}KB lost=${r.packetsLost} jitter=${((r.jitter||0)*1000).toFixed(0)}ms`);
+  if(r.type==='candidate-pair'&&r.state==='succeeded')
+   out.push(`rtt=${((r.currentRoundTripTime||0)*1000).toFixed(0)}ms`);});
+ $('stats').textContent=out.join('  ·  ');}
+</script></body></html>

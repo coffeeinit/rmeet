@@ -1,0 +1,41 @@
+# Meet v1 one-server: SFU + web + auto-launched coturn TURN, one service.
+# Host networking (Linux) so UDP media/relay ports work without NAT games.
+#   PUBLIC_IP=<reachable IP> TURN_CREDENTIAL=<strong> MEET_PROD=1 \
+#     docker compose up -d --build
+# Phone camera needs HTTPS: put Caddy/nginx in front (SELF_HOSTING.md)
+# or tunnel: cloudflared tunnel --url http://127.0.0.1:3000
+services:
+  meet:
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      UDP_PORT: "40000"
+      # SFU shards use UDP 40000..40000+shards-1 (host networking: open range in firewall)
+      MEET_SFU_SHARDS: "${MEET_SFU_SHARDS:-4}"
+      PUBLIC_IP: "${PUBLIC_IP:-127.0.0.1}"
+      MEET_PROD: "${MEET_PROD:-0}"
+      # Unset = server generates a TURN credential for auto-coturn.
+      # Set a strong one for a stable/public deployment (MEET_PROD=1
+      # refuses the old documented dev password).
+      TURN_CREDENTIAL: "${TURN_CREDENTIAL:-}"
+      MEET_ADMIN_TOKEN: "${MEET_ADMIN_TOKEN:-}"
+      MEET_METRICS_TOKEN: "${MEET_METRICS_TOKEN:-}"
+      # 4GB box: set MEET_LOW_RAM=1 (512/room default cap, smaller queues)
+      MEET_LOW_RAM: "${MEET_LOW_RAM:-0}"
+      MEET_MAX_PARTICIPANTS: "${MEET_MAX_PARTICIPANTS:-1024}"
+      MEET_MAX_ROOMS: "${MEET_MAX_ROOMS:-10}"
+  # Optional external coturn (only if you prefer it separate):
+  #   docker compose --profile external-turn up
+  coturn:
+    profiles: ["external-turn"]
+    image: coturn/coturn:latest
+    network_mode: host
+    volumes:
+      - ./coturn.conf:/etc/coturn/turnserver.conf:ro
+    command: >
+      -c /etc/coturn/turnserver.conf
+      --external-ip=${PUBLIC_IP:-127.0.0.1}
+      --user=${TURN_USERNAME:-meet}:${TURN_CREDENTIAL:?set TURN_CREDENTIAL}
+      --realm=meet.local
